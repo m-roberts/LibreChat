@@ -204,6 +204,21 @@ describe('getOpenAIConfig', () => {
     expect(result.provider).toBe('openrouter');
   });
 
+  it('should pass conversationId through for Venice prompt caching', () => {
+    const result = getOpenAIConfig(
+      mockApiKey,
+      {
+        conversationId: 'conv-123',
+        reverseProxyUrl: 'https://api.venice.ai/api/v1',
+      },
+      'Venice',
+    );
+
+    expect(result.llmConfig.modelKwargs).toMatchObject({
+      prompt_cache_key: 'conv-123',
+    });
+  });
+
   it('should handle Azure configuration', () => {
     const azure = {
       azureOpenAIApiInstanceName: 'test-instance',

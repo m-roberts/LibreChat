@@ -161,6 +161,7 @@ export async function initializeCustom({
   const customOptions = buildCustomOptions(endpointConfig, appConfig, endpointTokenConfig);
 
   const clientOptions: Record<string, unknown> = {
+    conversationId: req.body?.conversationId,
     reverseProxyUrl: baseURL ?? null,
     proxy: PROXY ?? null,
     ...customOptions,

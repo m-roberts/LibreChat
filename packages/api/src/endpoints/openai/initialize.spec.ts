@@ -132,4 +132,26 @@ describe('initializeOpenAI – SSRF guard wiring', () => {
 
     expect(mockGetOpenAIConfig).not.toHaveBeenCalled();
   });
+
+  it('should pass conversationId to getOpenAIConfig', async () => {
+    const params = createParams({
+      OPENAI_API_KEY: 'sk-test',
+      OPENAI_REVERSE_PROXY: 'https://api.venice.ai/api/v1',
+    });
+    params.req.body = { key: '2099-01-01', conversationId: 'conv-123' };
+
+    try {
+      await initializeOpenAI(params);
+    } finally {
+      (params as unknown as { _restore: () => void })._restore();
+    }
+
+    expect(mockGetOpenAIConfig).toHaveBeenCalledWith(
+      'sk-test',
+      expect.objectContaining({
+        conversationId: 'conv-123',
+      }),
+      EModelEndpoint.openAI,
+    );
+  });
 });

@@ -208,4 +208,22 @@ describe('initializeCustom – SSRF guard wiring', () => {
     await expect(initializeCustom(params)).rejects.toThrow('targets a restricted address');
     expect(mockGetOpenAIConfig).not.toHaveBeenCalled();
   });
+
+  it('should pass conversationId to getOpenAIConfig', async () => {
+    const params = createParams({
+      apiKey: 'sk-test-key',
+      baseURL: 'https://api.venice.ai/api/v1',
+    });
+    params.req.body = { key: '2099-01-01', conversationId: 'conv-123' };
+
+    await initializeCustom(params);
+
+    expect(mockGetOpenAIConfig).toHaveBeenCalledWith(
+      'sk-test-key',
+      expect.objectContaining({
+        conversationId: 'conv-123',
+      }),
+      'test-custom',
+    );
+  });
 });

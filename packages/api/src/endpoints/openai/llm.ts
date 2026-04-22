@@ -118,6 +118,7 @@ export function getOpenAILLMConfig({
   azure,
   apiKey,
   baseURL,
+  conversationId,
   endpoint,
   streaming,
   addParams,
@@ -128,6 +129,7 @@ export function getOpenAILLMConfig({
 }: {
   apiKey: string;
   streaming: boolean;
+  conversationId?: string | null;
   baseURL?: string | null;
   endpoint?: EModelEndpoint | string | null;
   modelOptions: Partial<t.OpenAIParameters>;
@@ -172,6 +174,7 @@ export function getOpenAILLMConfig({
 
   const modelKwargs: Record<string, unknown> = {};
   let hasModelKwargs = false;
+  let promptCacheKeyProvided = false;
 
   if (verbosity != null && verbosity !== '') {
     modelKwargs.verbosity = verbosity;
@@ -198,6 +201,9 @@ export function getOpenAILLMConfig({
         if (modelKwargs[key] === undefined) {
           modelKwargs[key] = value;
           hasModelKwargs = true;
+          if (key === 'prompt_cache_key') {
+            promptCacheKeyProvided = true;
+          }
         }
       }
     }
@@ -218,6 +224,9 @@ export function getOpenAILLMConfig({
       } else {
         hasModelKwargs = true;
         modelKwargs[key] = value;
+        if (key === 'prompt_cache_key') {
+          promptCacheKeyProvided = true;
+        }
       }
     }
   }
@@ -340,6 +349,28 @@ export function getOpenAILLMConfig({
   if (modelKwargs.verbosity && llmConfig.useResponsesApi === true) {
     modelKwargs.text = { verbosity: modelKwargs.verbosity };
     delete modelKwargs.verbosity;
+  }
+
+  /**
+   * Venice exposes `prompt_cache_key` as an OpenAI-compatible top-level field.
+   * LangChain forwards unknown `modelKwargs` to the request payload, so we can
+   * derive a stable key from LibreChat's conversationId without changing UI or
+   * affecting other providers.
+   */
+  const isVeniceEndpoint =
+    typeof baseURL === 'string' &&
+    (() => {
+      try {
+        const { hostname } = new URL(baseURL);
+        return hostname === 'venice.ai' || hostname.endsWith('.venice.ai');
+      } catch {
+        return false;
+      }
+    })();
+
+  if (isVeniceEndpoint && conversationId && !promptCacheKeyProvided) {
+    modelKwargs.prompt_cache_key = conversationId;
+    hasModelKwargs = true;
   }
 
   if (

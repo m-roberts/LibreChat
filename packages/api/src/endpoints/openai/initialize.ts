@@ -61,6 +61,7 @@ export async function initializeOpenAI({
   }
 
   const clientOptions: OpenAIConfigOptions = {
+    conversationId: req.body?.conversationId,
     proxy: PROXY ?? undefined,
     reverseProxyUrl: baseURL || undefined,
     streaming: true,
