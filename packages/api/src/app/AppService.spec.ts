@@ -123,6 +123,8 @@ describe('AppService', () => {
           cohereApiKey: '${COHERE_API_KEY}',
           serperApiKey: '${SERPER_API_KEY}',
           searxngApiKey: '${SEARXNG_API_KEY}',
+          veniceApiKey: '${VENICE_API_KEY}',
+          veniceSearchProvider: '${VENICE_SEARCH_PROVIDER}',
           firecrawlApiKey: '${FIRECRAWL_API_KEY}',
           firecrawlApiUrl: '${FIRECRAWL_API_URL}',
           searxngInstanceUrl: '${SEARXNG_INSTANCE_URL}',

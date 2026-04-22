@@ -12,6 +12,8 @@ export type SearchApiKeyFormData = {
   serperApiKey: string;
   searxngInstanceUrl: string;
   searxngApiKey: string;
+  veniceApiKey: string;
+  veniceSearchProvider: string;
   firecrawlApiKey: string;
   firecrawlApiUrl: string;
   jinaApiKey: string;
@@ -52,6 +54,8 @@ const useAuthSearchTool = (options?: { isEntityTool: boolean }) => {
         serperApiKey: data.serperApiKey,
         searxngInstanceUrl: data.searxngInstanceUrl,
         searxngApiKey: data.searxngApiKey,
+        veniceApiKey: data.veniceApiKey,
+        veniceSearchProvider: data.veniceSearchProvider,
         firecrawlApiKey: data.firecrawlApiKey,
         firecrawlApiUrl: data.firecrawlApiUrl,
         jinaApiKey: data.jinaApiKey,

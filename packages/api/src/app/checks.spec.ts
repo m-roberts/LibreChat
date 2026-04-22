@@ -94,6 +94,29 @@ describe('checkWebSearchConfig', () => {
       );
       expect(logger.warn).not.toHaveBeenCalled();
     });
+
+    it('should handle Venice environment variable references', () => {
+      const config = {
+        veniceApiKey: '${VENICE_API_KEY}',
+        veniceSearchProvider: '${VENICE_SEARCH_PROVIDER}',
+      };
+
+      extractVariableName.mockReturnValueOnce('VENICE_API_KEY').mockReturnValueOnce(
+        'VENICE_SEARCH_PROVIDER',
+      );
+
+      process.env.VENICE_API_KEY = 'venice-key';
+      delete process.env.VENICE_SEARCH_PROVIDER;
+
+      checkWebSearchConfig(config);
+
+      expect(logger.debug).toHaveBeenCalledWith(
+        'Web search veniceApiKey: Using environment variable VENICE_API_KEY with value set',
+      );
+      expect(logger.debug).toHaveBeenCalledWith(
+        'Web search veniceSearchProvider: Using environment variable VENICE_SEARCH_PROVIDER (not set in environment, user provided value)',
+      );
+    });
   });
 
   describe('when config values are actual values instead of environment variable references', () => {

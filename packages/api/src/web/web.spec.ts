@@ -87,6 +87,8 @@ describe('web.ts', () => {
         serperApiKey: '${SERPER_API_KEY}',
         searxngInstanceUrl: '${SEARXNG_INSTANCE_URL}',
         searxngApiKey: '${SEARXNG_API_KEY}',
+        veniceApiKey: '${VENICE_API_KEY}',
+        veniceSearchProvider: '${VENICE_SEARCH_PROVIDER}',
         firecrawlApiKey: '${FIRECRAWL_API_KEY}',
         firecrawlApiUrl: '${FIRECRAWL_API_URL}',
         jinaApiKey: '${JINA_API_KEY}',
@@ -650,11 +652,16 @@ describe('web.ts', () => {
       // Check providers
       expect(webSearchAuth.providers).toHaveProperty('serper');
       expect(webSearchAuth.providers.serper).toHaveProperty('serperApiKey', 1);
+      expect(webSearchAuth.providers).toHaveProperty('venice');
+      expect(webSearchAuth.providers.venice).toHaveProperty('veniceApiKey', 1);
+      expect(webSearchAuth.providers.venice).toHaveProperty('veniceSearchProvider', 0);
 
       // Check scrapers
       expect(webSearchAuth.scrapers).toHaveProperty('firecrawl');
       expect(webSearchAuth.scrapers.firecrawl).toHaveProperty('firecrawlApiKey', 1);
       expect(webSearchAuth.scrapers.firecrawl).toHaveProperty('firecrawlApiUrl', 0);
+      expect(webSearchAuth.scrapers).toHaveProperty('venice');
+      expect(webSearchAuth.scrapers.venice).toHaveProperty('veniceApiKey', 1);
 
       // Check rerankers
       expect(webSearchAuth.rerankers).toHaveProperty('jina');
@@ -666,7 +673,9 @@ describe('web.ts', () => {
     it('should mark required keys with value 1', () => {
       // All keys with value 1 are required
       expect(webSearchAuth.providers.serper.serperApiKey).toBe(1);
+      expect(webSearchAuth.providers.venice.veniceApiKey).toBe(1);
       expect(webSearchAuth.scrapers.firecrawl.firecrawlApiKey).toBe(1);
+      expect(webSearchAuth.scrapers.venice.veniceApiKey).toBe(1);
       expect(webSearchAuth.rerankers.jina.jinaApiKey).toBe(1);
       expect(webSearchAuth.rerankers.cohere.cohereApiKey).toBe(1);
     });
@@ -674,6 +683,86 @@ describe('web.ts', () => {
     it('should mark optional keys with value 0', () => {
       // Keys with value 0 are optional
       expect(webSearchAuth.scrapers.firecrawl.firecrawlApiUrl).toBe(0);
+      expect(webSearchAuth.providers.venice.veniceSearchProvider).toBe(0);
+    });
+  });
+
+  describe('venice auth', () => {
+    it('should authenticate Venice provider with only veniceApiKey', async () => {
+      const webSearchConfig: TCustomConfig['webSearch'] = {
+        veniceApiKey: '${VENICE_API_KEY}',
+        searchProvider: 'venice' as SearchProviders,
+        firecrawlApiKey: '${FIRECRAWL_API_KEY}',
+        jinaApiKey: '${JINA_API_KEY}',
+      };
+
+      mockLoadAuthValues.mockResolvedValue({
+        VENICE_API_KEY: 'venice-key',
+        FIRECRAWL_API_KEY: 'firecrawl-key',
+        JINA_API_KEY: 'jina-key',
+      });
+
+      const result = await loadWebSearchAuth({
+        userId,
+        webSearchConfig,
+        loadAuthValues: mockLoadAuthValues,
+      });
+
+      expect(result.authenticated).toBe(true);
+      expect(result.authResult.searchProvider).toBe('venice');
+      expect(result.authResult.veniceApiKey).toBe('venice-key');
+      expect(result.authResult.veniceSearchProvider).toBeUndefined();
+    });
+
+    it('should preserve optional veniceSearchProvider when provided', async () => {
+      const webSearchConfig: TCustomConfig['webSearch'] = {
+        veniceApiKey: '${VENICE_API_KEY}',
+        veniceSearchProvider: '${VENICE_SEARCH_PROVIDER}',
+        searchProvider: 'venice' as SearchProviders,
+        firecrawlApiKey: '${FIRECRAWL_API_KEY}',
+        jinaApiKey: '${JINA_API_KEY}',
+      };
+
+      mockLoadAuthValues.mockResolvedValue({
+        VENICE_API_KEY: 'venice-key',
+        VENICE_SEARCH_PROVIDER: 'google',
+        FIRECRAWL_API_KEY: 'firecrawl-key',
+        JINA_API_KEY: 'jina-key',
+      });
+
+      const result = await loadWebSearchAuth({
+        userId,
+        webSearchConfig,
+        loadAuthValues: mockLoadAuthValues,
+      });
+
+      expect(result.authenticated).toBe(true);
+      expect(result.authResult.veniceSearchProvider).toBe('google');
+    });
+
+    it('should authenticate Venice scraper with only veniceApiKey', async () => {
+      const webSearchConfig: TCustomConfig['webSearch'] = {
+        serperApiKey: '${SERPER_API_KEY}',
+        veniceApiKey: '${VENICE_API_KEY}',
+        scraperProvider: 'venice' as ScraperProviders,
+        jinaApiKey: '${JINA_API_KEY}',
+      };
+
+      mockLoadAuthValues.mockResolvedValue({
+        SERPER_API_KEY: 'serper-key',
+        VENICE_API_KEY: 'venice-key',
+        JINA_API_KEY: 'jina-key',
+      });
+
+      const result = await loadWebSearchAuth({
+        userId,
+        webSearchConfig,
+        loadAuthValues: mockLoadAuthValues,
+      });
+
+      expect(result.authenticated).toBe(true);
+      expect(result.authResult.scraperProvider).toBe('venice');
+      expect(result.authResult.veniceApiKey).toBe('venice-key');
     });
   });
   describe('loadWebSearchAuth with specific services', () => {

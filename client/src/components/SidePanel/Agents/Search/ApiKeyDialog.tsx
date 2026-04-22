@@ -78,6 +78,28 @@ export default function ApiKeyDialog({
         },
       },
     },
+    {
+      key: SearchProviders.VENICE,
+      label: localize('com_ui_web_search_provider_venice'),
+      inputs: {
+        veniceApiKey: {
+          placeholder: localize('com_ui_enter_api_key'),
+          type: 'password' as const,
+          link: {
+            url: 'https://docs.venice.ai/api-reference/endpoint/augment/search',
+            text: localize('com_ui_web_search_provider_venice_key'),
+          },
+        },
+        veniceSearchProvider: {
+          placeholder: localize('com_ui_web_search_venice_provider'),
+          type: 'text' as const,
+          link: {
+            url: 'https://docs.venice.ai/api-reference/endpoint/augment/search',
+            text: localize('com_ui_web_search_provider_venice_help'),
+          },
+        },
+      },
+    },
   ];
 
   const rerankerOptions: DropdownOption[] = [
@@ -148,6 +170,20 @@ export default function ApiKeyDialog({
           link: {
             url: 'https://serper.dev/api-keys',
             text: localize('com_ui_web_search_scraper_serper_key'),
+          },
+        },
+      },
+    },
+    {
+      key: ScraperProviders.VENICE,
+      label: localize('com_ui_web_search_scraper_venice'),
+      inputs: {
+        veniceApiKey: {
+          placeholder: localize('com_ui_enter_api_key'),
+          type: 'password' as const,
+          link: {
+            url: 'https://docs.venice.ai/api-reference/endpoint/augment/scrape',
+            text: localize('com_ui_web_search_scraper_venice_key'),
           },
         },
       },

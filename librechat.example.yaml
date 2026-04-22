@@ -582,6 +582,8 @@ endpoints:
 #   serperApiKey: '${SERPER_API_KEY}'
 #   searxngInstanceUrl: '${SEARXNG_INSTANCE_URL}'
 #   searxngApiKey: '${SEARXNG_API_KEY}'
+#   veniceApiKey: '${VENICE_API_KEY}'
+#   veniceSearchProvider: '${VENICE_SEARCH_PROVIDER}'
 #   # Content scrapers
 #   firecrawlApiKey: '${FIRECRAWL_API_KEY}'
 #   firecrawlApiUrl: '${FIRECRAWL_API_URL}'
