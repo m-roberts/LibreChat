@@ -12,6 +12,11 @@ export const webSearchAuth = {
       /** Optional (0) */
       searxngApiKey: 0 as const,
     },
+    venice: {
+      veniceApiKey: 1 as const,
+      /** Optional (0) */
+      veniceSearchProvider: 0 as const,
+    },
   },
   scrapers: {
     firecrawl: {
@@ -22,6 +27,9 @@ export const webSearchAuth = {
     },
     serper: {
       serperApiKey: 1 as const,
+    },
+    venice: {
+      veniceApiKey: 1 as const,
     },
   },
   rerankers: {
@@ -66,6 +74,8 @@ export function loadWebSearchConfig(
   const serperApiKey = config?.serperApiKey ?? '${SERPER_API_KEY}';
   const searxngInstanceUrl = config?.searxngInstanceUrl ?? '${SEARXNG_INSTANCE_URL}';
   const searxngApiKey = config?.searxngApiKey ?? '${SEARXNG_API_KEY}';
+  const veniceApiKey = config?.veniceApiKey ?? '${VENICE_API_KEY}';
+  const veniceSearchProvider = config?.veniceSearchProvider ?? '${VENICE_SEARCH_PROVIDER}';
   const firecrawlApiKey = config?.firecrawlApiKey ?? '${FIRECRAWL_API_KEY}';
   const firecrawlApiUrl = config?.firecrawlApiUrl ?? '${FIRECRAWL_API_URL}';
   const firecrawlVersion = config?.firecrawlVersion ?? '${FIRECRAWL_VERSION}';
@@ -80,6 +90,8 @@ export function loadWebSearchConfig(
     jinaApiKey,
     jinaApiUrl,
     cohereApiKey,
+    veniceApiKey,
+    veniceSearchProvider,
     serperApiKey,
     searxngApiKey,
     firecrawlApiKey,

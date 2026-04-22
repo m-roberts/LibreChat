@@ -4,6 +4,8 @@ export type TWebSearchKeys =
   | 'serperApiKey'
   | 'searxngInstanceUrl'
   | 'searxngApiKey'
+  | 'veniceApiKey'
+  | 'veniceSearchProvider'
   | 'firecrawlApiKey'
   | 'firecrawlApiUrl'
   | 'firecrawlVersion'

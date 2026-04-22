@@ -49,6 +49,8 @@ describe('loadWebSearchConfig', () => {
         serperApiKey: '${SERPER_API_KEY}',
         searxngInstanceUrl: '${SEARXNG_INSTANCE_URL}',
         searxngApiKey: '${SEARXNG_API_KEY}',
+        veniceApiKey: '${VENICE_API_KEY}',
+        veniceSearchProvider: '${VENICE_SEARCH_PROVIDER}',
         firecrawlApiKey: '${FIRECRAWL_API_KEY}',
         firecrawlApiUrl: '${FIRECRAWL_API_URL}',
         firecrawlVersion: '${FIRECRAWL_VERSION}',
@@ -62,6 +64,8 @@ describe('loadWebSearchConfig', () => {
     it('should preserve provided config values and merge with defaults', () => {
       const config: TCustomConfig['webSearch'] = {
         serperApiKey: 'custom-serper-key',
+        veniceApiKey: 'custom-venice-key',
+        veniceSearchProvider: 'google',
         firecrawlApiKey: 'custom-firecrawl-key',
         firecrawlVersion: 'v2',
         safeSearch: SafeSearchTypes.STRICT,
@@ -70,6 +74,8 @@ describe('loadWebSearchConfig', () => {
       const result = loadWebSearchConfig(config);
 
       expect(result?.serperApiKey).toBe('custom-serper-key');
+      expect(result?.veniceApiKey).toBe('custom-venice-key');
+      expect(result?.veniceSearchProvider).toBe('google');
       expect(result?.firecrawlApiKey).toBe('custom-firecrawl-key');
       expect(result?.firecrawlVersion).toBe('v2');
       expect(result?.safeSearch).toBe(SafeSearchTypes.STRICT);
@@ -127,6 +133,7 @@ describe('loadWebSearchConfig', () => {
 
       expect(result?.serperApiKey).toBe('${SERPER_API_KEY}');
       expect(result?.searxngApiKey).toBe('${SEARXNG_API_KEY}');
+      expect(result?.veniceApiKey).toBe('${VENICE_API_KEY}');
       expect(result?.firecrawlApiKey).toBe('${FIRECRAWL_API_KEY}');
       expect(result?.jinaApiKey).toBe('${JINA_API_KEY}');
       expect(result?.cohereApiKey).toBe('${COHERE_API_KEY}');
@@ -135,6 +142,7 @@ describe('loadWebSearchConfig', () => {
     it('should preserve custom API keys', () => {
       const config: TCustomConfig['webSearch'] = {
         serperApiKey: 'actual-serper-key',
+        veniceApiKey: 'actual-venice-key',
         jinaApiKey: 'actual-jina-key',
         cohereApiKey: 'actual-cohere-key',
       };
@@ -142,6 +150,7 @@ describe('loadWebSearchConfig', () => {
       const result = loadWebSearchConfig(config);
 
       expect(result?.serperApiKey).toBe('actual-serper-key');
+      expect(result?.veniceApiKey).toBe('actual-venice-key');
       expect(result?.jinaApiKey).toBe('actual-jina-key');
       expect(result?.cohereApiKey).toBe('actual-cohere-key');
     });

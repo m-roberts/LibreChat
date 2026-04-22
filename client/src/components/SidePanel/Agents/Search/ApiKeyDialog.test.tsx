@@ -1,7 +1,13 @@
 import React from 'react';
 import { render, screen, fireEvent } from '@testing-library/react';
 import ApiKeyDialog from './ApiKeyDialog';
-import { AuthType, SearchCategories, RerankerTypes } from 'librechat-data-provider';
+import {
+  AuthType,
+  SearchCategories,
+  RerankerTypes,
+  SearchProviders,
+  ScraperProviders,
+} from 'librechat-data-provider';
 import { useGetStartupConfig } from '~/data-provider';
 
 // Mock useLocalize to just return the key
@@ -96,6 +102,26 @@ describe('ApiKeyDialog', () => {
     // Switch to Cohere
     fireEvent.click(screen.getByText('com_ui_web_search_reranker_cohere'));
     expect(screen.getByText('com_ui_web_search_reranker_cohere_key')).toBeInTheDocument();
+  });
+
+  it('shows Venice provider inputs when Venice is configured', () => {
+    mockUseGetStartupConfig.mockReturnValue({
+      data: { webSearch: { searchProvider: SearchProviders.VENICE } },
+    });
+    render(<ApiKeyDialog {...defaultProps} />);
+
+    expect(screen.getByText('com_ui_web_search_provider_venice')).toBeInTheDocument();
+    expect(screen.getAllByPlaceholderText('com_ui_enter_api_key').length).toBeGreaterThan(0);
+    expect(screen.getByPlaceholderText('com_ui_web_search_venice_provider')).toBeInTheDocument();
+  });
+
+  it('shows Venice scraper input when Venice scraper is configured', () => {
+    mockUseGetStartupConfig.mockReturnValue({
+      data: { webSearch: { scraperProvider: ScraperProviders.VENICE } },
+    });
+    render(<ApiKeyDialog {...defaultProps} />);
+
+    expect(screen.getByText('com_ui_web_search_scraper_venice')).toBeInTheDocument();
   });
 
   it('does not render provider section if SYSTEM_DEFINED', () => {

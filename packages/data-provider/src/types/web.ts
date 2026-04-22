@@ -10,7 +10,8 @@ export enum DATE_RANGE {
   PAST_YEAR = 'y',
 }
 
-export type SearchProvider = 'serper' | 'searxng';
+export type VeniceSearchProvider = 'brave' | 'google';
+export type SearchProvider = 'serper' | 'searxng' | 'venice';
 export type RerankerType = 'infinity' | 'jina' | 'cohere' | 'none';
 
 export interface Highlight {
@@ -73,6 +74,8 @@ export interface SearchConfig {
   serperApiKey?: string;
   searxngInstanceUrl?: string;
   searxngApiKey?: string;
+  veniceApiKey?: string;
+  veniceSearchProvider?: VeniceSearchProvider;
 }
 
 export type References = {
