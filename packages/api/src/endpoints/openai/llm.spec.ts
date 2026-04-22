@@ -54,6 +54,54 @@ describe('getOpenAILLMConfig', () => {
       expect(result.llmConfig).toHaveProperty('maxTokens', 4096);
       expect(result.llmConfig).not.toHaveProperty('max_tokens');
     });
+
+    it('should add Venice prompt_cache_key from conversationId', () => {
+      const result = getOpenAILLMConfig({
+        apiKey: 'test-api-key',
+        baseURL: 'https://api.venice.ai/api/v1',
+        conversationId: 'conv-123',
+        streaming: true,
+        modelOptions: {
+          model: 'claude-opus-4-5',
+        },
+      });
+
+      expect(result.llmConfig.modelKwargs).toHaveProperty('prompt_cache_key', 'conv-123');
+    });
+
+    it('should not override an explicit prompt_cache_key for Venice', () => {
+      const result = getOpenAILLMConfig({
+        apiKey: 'test-api-key',
+        addParams: {
+          prompt_cache_key: 'explicit-cache-key',
+        },
+        baseURL: 'https://api.venice.ai/api/v1',
+        conversationId: 'conv-123',
+        streaming: true,
+        modelOptions: {
+          model: 'claude-opus-4-5',
+        },
+      });
+
+      expect(result.llmConfig.modelKwargs).toHaveProperty(
+        'prompt_cache_key',
+        'explicit-cache-key',
+      );
+    });
+
+    it('should not add prompt_cache_key for non-Venice endpoints', () => {
+      const result = getOpenAILLMConfig({
+        apiKey: 'test-api-key',
+        baseURL: 'https://api.openai.com/v1',
+        conversationId: 'conv-123',
+        streaming: true,
+        modelOptions: {
+          model: 'gpt-4o',
+        },
+      });
+
+      expect(result.llmConfig.modelKwargs).toBeUndefined();
+    });
   });
 
   describe('Empty String Handling (Issue Fix)', () => {

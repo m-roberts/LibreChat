@@ -105,6 +105,7 @@ export function getOpenAIConfig(
       azure,
       apiKey,
       baseURL,
+      conversationId: options.conversationId,
       endpoint,
       streaming,
       addParams,
