@@ -28,6 +28,7 @@ const {
   createToolEndCallback,
   agentLogHandlerObj,
 } = require('~/server/controllers/agents/callbacks');
+const { initializeConnectedAgentGraph } = require('~/server/controllers/agents/connected');
 const { loadAgentTools, loadToolsForExecution } = require('~/server/services/ToolService');
 const { findAccessibleResources } = require('~/server/services/PermissionService');
 const db = require('~/models');
@@ -269,26 +270,40 @@ const OpenAIChatCompletionController = async (req, res) => {
 
     const toolEndCallback = createToolEndCallback({ req, res, artifactPromises, streamId: null });
 
+    const summarizationConfig = appConfig?.summarization;
+
+    const openaiMessages = convertMessages(request.messages);
+
+    const { agentConfigs, agentToolContexts, userMCPAuthMap } =
+      await initializeConnectedAgentGraph({
+        req,
+        res,
+        primaryAgent: agent,
+        primaryConfig,
+        initializeAgent,
+        loadTools,
+        conversationId,
+        parentMessageId,
+        allowedProviders,
+      });
+
     const toolExecuteOptions = {
-      loadTools: async (toolNames) => {
+      loadTools: async (toolNames, currentAgentId) => {
+        const ctx = agentToolContexts.get(currentAgentId) ?? agentToolContexts.get(primaryConfig.id);
         return loadToolsForExecution({
           req,
           res,
-          agent,
+          agent: ctx.agent,
           toolNames,
           signal: abortController.signal,
-          toolRegistry: primaryConfig.toolRegistry,
-          userMCPAuthMap: primaryConfig.userMCPAuthMap,
-          tool_resources: primaryConfig.tool_resources,
-          actionsEnabled: primaryConfig.actionsEnabled,
+          toolRegistry: ctx.toolRegistry,
+          userMCPAuthMap: ctx.userMCPAuthMap,
+          tool_resources: ctx.tool_resources,
+          actionsEnabled: ctx.actionsEnabled,
         });
       },
       toolEndCallback,
     };
-
-    const summarizationConfig = appConfig?.summarization;
-
-    const openaiMessages = convertMessages(request.messages);
 
     const toolSet = buildToolSet(primaryConfig);
     const {
@@ -467,11 +482,8 @@ const OpenAIChatCompletionController = async (req, res) => {
     // Create and run the agent
     const userId = req.user?.id ?? 'api-user';
 
-    // Extract userMCPAuthMap from primaryConfig (needed for MCP tool connections)
-    const userMCPAuthMap = primaryConfig.userMCPAuthMap;
-
     const run = await createRun({
-      agents: [primaryConfig],
+      agents: [primaryConfig].concat(Array.from(agentConfigs.values())),
       messages: formattedMessages,
       indexTokenCountMap,
       initialSummary,
