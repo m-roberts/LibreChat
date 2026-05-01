@@ -599,6 +599,22 @@ const speechTab = z
   })
   .optional();
 
+const realtimeVoiceVideoSchema = z
+  .object({
+    enabled: z.boolean().optional(),
+    allowVideo: z.boolean().optional(),
+    brokerUrl: z.string().optional(),
+    livekitUrl: z.string().optional(),
+    workerMode: z.enum(['livekit', 'pipecat']).optional(),
+  })
+  .optional();
+
+const realtimeSchema = z
+  .object({
+    voiceVideo: realtimeVoiceVideoSchema.optional(),
+  })
+  .optional();
+
 export enum RateLimitPrefix {
   FILE_UPLOAD = 'FILE_UPLOAD',
   IMPORT = 'IMPORT',
@@ -792,6 +808,7 @@ export const interfaceSchema = z
   });
 
 export type TInterfaceConfig = z.infer<typeof interfaceSchema>;
+export type TRealtimeConfig = z.infer<typeof realtimeSchema>;
 export type TBalanceConfig = z.infer<typeof balanceSchema>;
 export type TTransactionsConfig = z.infer<typeof transactionsSchema>;
 
@@ -866,6 +883,7 @@ export type TStartupConfig = {
     scraperProvider?: ScraperProviders;
     rerankerType?: RerankerTypes;
   };
+  realtime?: TRealtimeConfig;
   mcpServers?: Record<
     string,
     {
@@ -1105,6 +1123,7 @@ export const configSchema = z.object({
       speechTab: speechTab.optional(),
     })
     .optional(),
+  realtime: realtimeSchema,
   rateLimits: rateLimitSchema.optional(),
   fileConfig: fileConfigSchema.optional(),
   modelSpecs: specsConfigSchema.optional(),

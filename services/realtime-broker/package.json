@@ -1,0 +1,8 @@
+{
+  "name": "mi-top-realtime-broker",
+  "private": true,
+  "type": "commonjs",
+  "dependencies": {
+    "livekit-server-sdk": "^2.15.0"
+  }
+}

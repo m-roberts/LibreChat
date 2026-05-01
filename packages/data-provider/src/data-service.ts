@@ -208,6 +208,34 @@ export const getStartupConfig = (): Promise<
   return request.get(endpoints.config());
 };
 
+export const getRealtimeConfig = (): Promise<q.RealtimeVoiceVideoConfig> => {
+  return request.get(endpoints.realtime.config());
+};
+
+export const createRealtimeSession = (
+  payload: q.RealtimeSessionCreateRequest,
+): Promise<q.RealtimeSession> => {
+  return request.post(endpoints.realtime.sessions(), payload);
+};
+
+export const getRealtimeSession = (sessionId: string): Promise<q.RealtimeSession> => {
+  return request.get(endpoints.realtime.session(sessionId));
+};
+
+export const heartbeatRealtimeSession = (
+  sessionId: string,
+  payload: Record<string, unknown> = {},
+): Promise<q.RealtimeSession> => {
+  return request.post(endpoints.realtime.sessionHeartbeat(sessionId), payload);
+};
+
+export const endRealtimeSession = (
+  sessionId: string,
+  payload: Record<string, unknown> = {},
+): Promise<q.RealtimeSession> => {
+  return request.post(endpoints.realtime.sessionEnd(sessionId), payload);
+};
+
 export const getAIEndpoints = (): Promise<t.TEndpointsConfig> => {
   return request.get(endpoints.aiEndpoints());
 };

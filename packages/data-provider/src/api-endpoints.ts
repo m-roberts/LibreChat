@@ -214,6 +214,16 @@ export const actionOAuthBind = (actionId: string) =>
 
 export const config = () => `${BASE_URL}/api/config`;
 
+export const realtime = {
+  config: () => `${BASE_URL}/api/realtime/config`,
+  sessions: () => `${BASE_URL}/api/realtime/sessions`,
+  session: (sessionId: string) => `${BASE_URL}/api/realtime/sessions/${sessionId}`,
+  sessionEvents: (sessionId: string) => `${BASE_URL}/api/realtime/sessions/${sessionId}/events`,
+  sessionHeartbeat: (sessionId: string) =>
+    `${BASE_URL}/api/realtime/sessions/${sessionId}/heartbeat`,
+  sessionEnd: (sessionId: string) => `${BASE_URL}/api/realtime/sessions/${sessionId}/end`,
+};
+
 export const prompts = () => `${BASE_URL}/api/prompts`;
 
 export const addPromptToGroup = (groupId: string) =>

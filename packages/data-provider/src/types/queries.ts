@@ -120,6 +120,47 @@ export type MCPServersResponse = {
   servers: Record<string, MCPServer>;
 };
 
+export type RealtimeVoiceVideoConfig = {
+  enabled?: boolean;
+  allowVideo?: boolean;
+  brokerUrl?: string;
+  livekitUrl?: string;
+  workerMode?: 'livekit' | 'pipecat';
+};
+
+export type RealtimeSessionEvent = {
+  id: string;
+  type: string;
+  message?: string;
+  role?: 'user' | 'assistant' | 'system';
+  text?: string;
+  createdAt: string;
+};
+
+export type RealtimeSession = {
+  sessionId: string;
+  conversationId?: string;
+  status: 'created' | 'active' | 'ended' | 'error';
+  roomName: string;
+  joinUrl: string;
+  token: string;
+  livekitUrl?: string;
+  allowVideo: boolean;
+  workerMode: 'livekit' | 'pipecat';
+  events: RealtimeSessionEvent[];
+  createdAt: string;
+  updatedAt: string;
+  lastHeartbeatAt?: string;
+};
+
+export type RealtimeSessionCreateRequest = {
+  conversationId?: string;
+  allowVideo?: boolean;
+  mode?: 'livekit' | 'pipecat';
+  metadata?: Record<string, unknown>;
+  accessToken?: string;
+};
+
 export type VerifyToolAuthParams = { toolId: string };
 export type VerifyToolAuthResponse = {
   authenticated: boolean;

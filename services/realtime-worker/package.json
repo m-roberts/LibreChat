@@ -1,0 +1,14 @@
+{
+  "name": "mi-top-realtime-worker",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "dependencies": {
+    "livekit-server-sdk": "^2.5.0",
+    "@livekit/rtc-node": "^0.13.27",
+    "@deepgram/sdk": "^3.10.0"
+  }
+}

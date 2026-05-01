@@ -30,6 +30,7 @@ import PromptsCommand from './PromptsCommand';
 import AudioRecorder from './AudioRecorder';
 import CollapseChat from './CollapseChat';
 import StreamAudio from './StreamAudio';
+import RealtimeVoiceVideo from './RealtimeVoiceVideo';
 import StopButton from './StopButton';
 import SendButton from './SendButton';
 import EditBadges from './EditBadges';
@@ -356,6 +357,7 @@ const ChatForm = memo(function ChatForm({
                   Array.isArray(conversation?.messages) && conversation.messages.length >= 1
                 }
               />
+              <RealtimeVoiceVideo conversationId={conversationId} />
               <div className="mx-auto flex" />
               {SpeechToText && (
                 <AudioRecorder

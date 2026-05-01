@@ -78,6 +78,7 @@ function buildSharedPayload() {
     publicSharedLinksEnabled,
     analyticsGtmId: process.env.ANALYTICS_GTM_ID,
     openidReuseTokens,
+    realtime: buildRealtimeConfig(),
     /** Read inline (not module-level) for per-request evaluation and test isolation */
     allowAccountDeletion:
       process.env.ALLOW_ACCOUNT_DELETION === undefined ||
@@ -113,6 +114,23 @@ function buildWebSearchConfig(appConfig) {
     ...(searchProvider && { searchProvider }),
     ...(scraperProvider && { scraperProvider }),
     ...(rerankerType && { rerankerType }),
+  };
+}
+
+function buildRealtimeConfig() {
+  const enabled = isEnabled(process.env.ENABLE_REALTIME_VOICE_VIDEO);
+  const brokerUrl = process.env.REALTIME_BROKER_URL || 'http://realtime-broker:8091';
+  const workerMode = process.env.REALTIME_WORKER_MODE || 'livekit';
+  const livekitUrl = process.env.LIVEKIT_PUBLIC_WS_URL || 'ws://127.0.0.1:7880';
+
+  return {
+    voiceVideo: {
+      enabled,
+      allowVideo: isEnabled(process.env.REALTIME_ALLOW_VIDEO),
+      brokerUrl,
+      livekitUrl,
+      workerMode,
+    },
   };
 }
 
