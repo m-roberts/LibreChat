@@ -139,7 +139,9 @@ export type RealtimeSessionEvent = {
 
 export type RealtimeSession = {
   sessionId: string;
+  attemptId?: string;
   conversationId?: string;
+  agentId?: string | null;
   status: 'created' | 'active' | 'ended' | 'error';
   roomName: string;
   joinUrl: string;
@@ -147,6 +149,7 @@ export type RealtimeSession = {
   livekitUrl?: string;
   allowVideo: boolean;
   workerMode: 'livekit' | 'pipecat';
+  metadata?: Record<string, unknown>;
   events: RealtimeSessionEvent[];
   createdAt: string;
   updatedAt: string;
@@ -155,8 +158,10 @@ export type RealtimeSession = {
 
 export type RealtimeSessionCreateRequest = {
   conversationId?: string;
+  agentId?: string | null;
   allowVideo?: boolean;
   mode?: 'livekit' | 'pipecat';
+  attemptId?: string;
   metadata?: Record<string, unknown>;
   accessToken?: string;
 };

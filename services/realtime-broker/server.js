@@ -12,11 +12,20 @@ const LIVEKIT_PUBLIC_WS_URL =
   process.env.LIVEKIT_PUBLIC_WS_URL || 'ws://127.0.0.1:7880';
 const WORKER_URL = process.env.REALTIME_WORKER_URL || 'http://realtime-worker:8092';
 
+function log(event, fields = {}) {
+  console.log(JSON.stringify({ ts: now(), service: 'realtime-broker', event, ...fields }));
+}
+
 async function notifyWorker(session) {
   if (!WORKER_URL) {
     return;
   }
   try {
+    log('worker.notify.start', {
+      sessionId: session.sessionId,
+      attemptId: session.attemptId,
+      roomName: session.roomName,
+    });
     const res = await fetch(`${WORKER_URL}/sessions/join`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
@@ -27,12 +36,27 @@ async function notifyWorker(session) {
       }),
     });
     if (res.ok) {
-      console.log(`[broker] Notified worker for session ${session.sessionId}`);
+      log('worker.notify.success', {
+        sessionId: session.sessionId,
+        attemptId: session.attemptId,
+        roomName: session.roomName,
+        status: res.status,
+      });
     } else {
-      console.log(`[broker] Worker join failed: ${res.status}`);
+      log('worker.notify.failed', {
+        sessionId: session.sessionId,
+        attemptId: session.attemptId,
+        roomName: session.roomName,
+        status: res.status,
+      });
     }
   } catch (e) {
-    console.log(`[broker] Worker notification failed: ${e.message}`);
+    log('worker.notify.error', {
+      sessionId: session.sessionId,
+      attemptId: session.attemptId,
+      roomName: session.roomName,
+      error: e.message,
+    });
   }
 }
 
@@ -92,7 +116,9 @@ function emit(session, event) {
 function toPublicSession(session) {
   return {
     sessionId: session.sessionId,
+    attemptId: session.attemptId,
     conversationId: session.conversationId,
+    agentId: session.agentId ?? null,
     status: session.status,
     roomName: session.roomName,
     joinUrl: session.joinUrl,
@@ -100,6 +126,7 @@ function toPublicSession(session) {
     livekitUrl: session.livekitUrl,
     allowVideo: session.allowVideo,
     workerMode: session.workerMode,
+    metadata: session.metadata,
     events: session.events,
     createdAt: session.createdAt,
     updatedAt: session.updatedAt,
@@ -137,18 +164,7 @@ function ensureSession(sessionId) {
 }
 
 function scheduleDemoEvents(session) {
-  const timers = [
-    setTimeout(() => {
-      if (session.status === 'ended') return;
-      emit(session, makeEvent('assistant_message', { role: 'assistant', text: 'Realtime session ready.' }));
-    }, 750),
-    setTimeout(() => {
-      if (session.status === 'ended') return;
-      emit(session, makeEvent('assistant_message', { role: 'assistant', text: 'Audio/media wiring will plug in here.' }));
-    }, 1800),
-  ];
-
-  session.timers = timers;
+  session.timers = [];
 }
 
 const server = http.createServer(async (req, res) => {
@@ -185,11 +201,23 @@ const server = http.createServer(async (req, res) => {
       const body = await readBody(req);
       const sessionId = makeSessionId();
       const roomName = body.roomName || `room_${sessionId}`;
+      const metadata = body.metadata || {};
+      const attemptId = body.attemptId || metadata.attemptId || sessionId;
+      const agentId = body.agentId || metadata.agentId || metadata.agent_id || null;
+      log('session.create.start', {
+        sessionId,
+        attemptId,
+        roomName,
+        conversationId: body.conversationId || null,
+        agentId,
+        allowVideo: body.allowVideo ?? DEFAULT_ALLOW_VIDEO,
+        mode: body.mode || DEFAULT_WORKER_MODE,
+      });
 
       const browserToken = await buildJoinToken({
         roomName,
         identity: body.identity || `participant_${sessionId}`,
-        metadata: body.metadata,
+        metadata: { ...metadata, attemptId },
         grants: {
           canPublish: true,
           canSubscribe: true,
@@ -200,7 +228,7 @@ const server = http.createServer(async (req, res) => {
       const workerToken = await buildJoinToken({
         roomName,
         identity: `worker_${sessionId}`,
-        metadata: { role: 'worker' },
+        metadata: { role: 'worker', attemptId },
         grants: {
           canPublish: true,
           canSubscribe: true,
@@ -210,7 +238,10 @@ const server = http.createServer(async (req, res) => {
 
       const session = {
         sessionId,
+        attemptId,
         conversationId: body.conversationId,
+        agentId,
+        metadata,
         accessToken: body.accessToken || null,
         status: 'created',
         roomName,
@@ -234,7 +265,13 @@ const server = http.createServer(async (req, res) => {
       };
       session.status = 'active';
       sessions.set(sessionId, session);
-      scheduleDemoEvents(session);
+      log('session.create.success', {
+        sessionId,
+        attemptId,
+        roomName,
+        conversationId: session.conversationId || null,
+        agentId: session.agentId ?? null,
+      });
       void notifyWorker(session);
       return sendJson(res, 201, toPublicSession(session));
     } catch (error) {
@@ -285,19 +322,45 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (method === 'GET' && action === 'worker-config') {
+      log('worker.config', {
+        sessionId,
+        attemptId: session.attemptId,
+        roomName: session.roomName,
+        agentId: session.agentId ?? null,
+      });
       return sendJson(res, 200, {
         accessToken: session.accessToken,
         conversationId: session.conversationId,
-        apiUrl: process.env.LIBRECHAT_API_URL || 'http://api:3080',
+        apiUrl: process.env.LIBRECHAT_API_URL || 'http://LibreChat:3080',
         sessionId: session.sessionId,
         roomName: session.roomName,
         livekitWsUrl: session.livekitWsUrl,
+        attemptId: session.attemptId,
+        agentId: session.agentId ?? null,
       });
     }
 
     if (method === 'POST' && action === 'heartbeat') {
+      const body = await readBody(req);
+      const nextAgentId = body.agentId || body.metadata?.agentId || body.metadata?.agent_id || null;
+      if (nextAgentId && nextAgentId !== session.agentId) {
+        session.agentId = nextAgentId;
+        session.metadata = { ...(session.metadata || {}), agentId: nextAgentId };
+        log('session.agent.change', {
+          sessionId,
+          attemptId: session.attemptId,
+          roomName: session.roomName,
+          agentId: nextAgentId,
+        });
+      }
       session.lastHeartbeatAt = now();
-      emit(session, makeEvent('heartbeat', { role: 'system', message: 'Heartbeat received.' }));
+      log('session.heartbeat', {
+        sessionId,
+        attemptId: session.attemptId,
+        roomName: session.roomName,
+        agentId: session.agentId ?? null,
+      });
+      // Don't emit heartbeat events to avoid transcript noise
       return sendJson(res, 200, toPublicSession(session));
     }
 
@@ -306,6 +369,12 @@ const server = http.createServer(async (req, res) => {
         const body = await readBody(req);
         session.status = 'ended';
         session.endedAt = now();
+        log('session.end', {
+          sessionId,
+          attemptId: session.attemptId,
+          roomName: session.roomName,
+          reason: body.reason || 'Realtime session ended.',
+        });
         emit(
           session,
           makeEvent('session_ended', {
@@ -329,6 +398,11 @@ const server = http.createServer(async (req, res) => {
         if (!text) {
           return sendJson(res, 400, { message: 'text is required' });
         }
+        log('session.message', {
+          sessionId,
+          attemptId: session.attemptId,
+          textLength: text.length,
+        });
         emit(session, makeEvent('user_message', { role: 'user', text }));
         setTimeout(() => {
           if (session.status === 'ended') return;
@@ -336,13 +410,22 @@ const server = http.createServer(async (req, res) => {
             session,
             makeEvent('assistant_message', {
               role: 'assistant',
-              text: `Echo: ${text}`,
+              text: `Received: "${text}"`,
             }),
           );
-        }, 300);
-        return sendJson(res, 202, toPublicSession(session));
+        }, 1500);
+        return sendJson(res, 201, toPublicSession(session));
       } catch (error) {
         return sendJson(res, 400, { message: error.message });
+      }
+    }
+
+    if (method === 'POST' && action === 'notify-worker') {
+      try {
+        void notifyWorker(session);
+        return sendJson(res, 200, { notified: true });
+      } catch (error) {
+        return sendJson(res, 500, { message: error.message });
       }
     }
 
@@ -353,6 +436,20 @@ const server = http.createServer(async (req, res) => {
         if (!event) {
           return sendJson(res, 400, { message: 'event is required' });
         }
+        if (event.type === 'conversation_created' && typeof event.conversationId === 'string') {
+          session.conversationId = event.conversationId;
+          session.metadata = {
+            ...(session.metadata || {}),
+            conversationId: event.conversationId,
+          };
+        }
+        log('worker.event', {
+          sessionId,
+          attemptId: session.attemptId,
+          roomName: session.roomName,
+          eventType: event.type || 'unknown',
+          conversationId: session.conversationId || null,
+        });
         emit(session, event);
         return sendJson(res, 202, { status: 'ok' });
       } catch (error) {
@@ -363,8 +460,13 @@ const server = http.createServer(async (req, res) => {
     if (method === 'POST' && action === 'persist') {
       try {
         const body = await readBody(req);
-        const LIBRECHAT_API_URL = process.env.LIBRECHAT_API_URL || 'http://api:3080';
+        const LIBRECHAT_API_URL = process.env.LIBRECHAT_API_URL || 'http://LibreChat:3080';
         const results = [];
+        log('session.persist.start', {
+          sessionId,
+          attemptId: session.attemptId,
+          conversationId: session.conversationId,
+        });
 
         for (const evt of session.events) {
           if (evt.type === 'user_message' || evt.type === 'assistant_message') {
@@ -392,6 +494,12 @@ const server = http.createServer(async (req, res) => {
         }
 
         session.status = 'persisted';
+        log('session.persist.success', {
+          sessionId,
+          attemptId: session.attemptId,
+          conversationId: session.conversationId,
+          persistedCount: results.length,
+        });
         return sendJson(res, 200, {
           status: 'ok',
           conversationId: session.conversationId,

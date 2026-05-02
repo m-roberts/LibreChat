@@ -162,6 +162,8 @@ const initializeClient = async ({ req, res, signal, endpointOption }) => {
   if (!primaryAgent) {
     throw new Error('Agent not found');
   }
+  const realtimeVoice =
+    req.body?.realtimeVoice === true || req.headers['x-realtime-voice'] === 'true';
 
   const modelsConfig = await getModelsConfig(req);
   const validationResult = await validateAgentModel({
@@ -294,25 +296,27 @@ const initializeClient = async ({ req, res, signal, endpointOption }) => {
   let edges = discoveredEdges;
 
   /** Multi-Convo: Process addedConvo for parallel agent execution */
-  const { userMCPAuthMap: updatedMCPAuthMap } = await processAddedConvo({
-    req,
-    res,
-    loadTools,
-    logViolation,
-    modelsConfig,
-    requestFiles,
-    agentConfigs,
-    primaryAgent,
-    endpointOption,
-    userMCPAuthMap,
-    conversationId,
-    parentMessageId,
-    allowedProviders,
-    primaryAgentId: primaryConfig.id,
-  });
+  if (!realtimeVoice) {
+    const { userMCPAuthMap: updatedMCPAuthMap } = await processAddedConvo({
+      req,
+      res,
+      loadTools,
+      logViolation,
+      modelsConfig,
+      requestFiles,
+      agentConfigs,
+      primaryAgent,
+      endpointOption,
+      userMCPAuthMap,
+      conversationId,
+      parentMessageId,
+      allowedProviders,
+      primaryAgentId: primaryConfig.id,
+    });
 
-  if (updatedMCPAuthMap) {
-    userMCPAuthMap = updatedMCPAuthMap;
+    if (updatedMCPAuthMap) {
+      userMCPAuthMap = updatedMCPAuthMap;
+    }
   }
 
   for (const [agentId, config] of agentConfigs) {
@@ -325,6 +329,16 @@ const initializeClient = async ({ req, res, signal, endpointOption }) => {
       userMCPAuthMap: config.userMCPAuthMap,
       tool_resources: config.tool_resources,
       actionsEnabled: config.actionsEnabled,
+    });
+  }
+
+  if (realtimeVoice) {
+    const liveAgentIds = new Set([primaryConfig.id, ...agentConfigs.keys()]);
+    const isPresent = (agentId) => typeof agentId !== 'string' || liveAgentIds.has(agentId);
+    edges = edges.filter((edge) => {
+      const fromIds = Array.isArray(edge.from) ? edge.from : [edge.from];
+      const toIds = Array.isArray(edge.to) ? edge.to : [edge.to];
+      return fromIds.every(isPresent) && toIds.every(isPresent);
     });
   }
 

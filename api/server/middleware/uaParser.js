@@ -17,8 +17,27 @@ const { logViolation } = require('../../cache');
  * @example
  * app.use(uaParser);
  */
+const INTERNAL_IPS = ['172.18.0.0/16', '172.17.0.0/16', '127.0.0.1', '::1'];
+const isInternalIP = (ip) => {
+  if (!ip) return false;
+  return INTERNAL_IPS.some(internal => {
+    if (internal.includes('/')) {
+      const prefix = internal.split('/')[0];
+      return ip.startsWith(prefix.substring(0, prefix.lastIndexOf('.') + 1));
+    }
+    return ip === internal;
+  });
+};
+
 async function uaParser(req, res, next) {
   const { NON_BROWSER_VIOLATION_SCORE: score = 20 } = process.env;
+  
+  // Skip UA check for internal Docker IPs (service-to-service calls)
+  const clientIP = req.headers['x-forwarded-for'] || req.ip || '';
+  if (isInternalIP(clientIP)) {
+    return next();
+  }
+  
   const ua = uap(req.headers['user-agent']);
 
   if (!ua.browser.name) {

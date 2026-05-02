@@ -1,7 +1,11 @@
 port: 7880
 
+keys:
+  mi-top-livekit-api-key-1777680572: mi-top-livekit-secret-1777680572-0219152bcd13a2c070f30a19baf5e8c8
+
 rtc:
   tcp_port: 7881
   udp_port: 7882
   port_range_start: 7882
   port_range_end: 7882
+  node_ip: 192.168.1.134

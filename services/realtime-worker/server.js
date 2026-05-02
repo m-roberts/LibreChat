@@ -1,5 +1,8 @@
 import { createServer } from 'node:http';
+import { WebSocketServer, WebSocket } from 'ws';
 import crypto from 'node:crypto';
+
+const ts = () => new Date().toISOString();
 
 let Room, RoomEvent, Track, TrackKind, AudioStream, AudioSource, LocalAudioTrack, TrackPublishOptions, TrackSource, dispose;
 let rtcConnected = false;
@@ -17,10 +20,10 @@ try {
   TrackSource = rtcNode.TrackSource;
   dispose = rtcNode.dispose;
   rtcConnected = true;
-  console.log('[worker] @livekit/rtc-node loaded successfully');
+  console.log(`[${ts()}] ${'[worker] @livekit/rtc-node loaded successfully'}`);
 } catch (e) {
-  console.log('[worker] @livekit/rtc-node not available:', e.message);
-  console.log('[worker] Running in no-op mode');
+  console.log(`[${ts()}] ${'[worker] @livekit/rtc-node not available:', e.message}`);
+  console.log(`[${ts()}] ${'[worker] Running in no-op mode'}`);
 }
 
 const PORT = parseInt(process.env.PORT || '8092', 10);
@@ -30,6 +33,10 @@ const DEEPGRAM_STT_MODEL = process.env.DEEPGRAM_STT_MODEL || 'enhanced';
 const DEEPGRAM_TTS_VOICE = process.env.DEEPGRAM_TTS_VOICE || 'aura-2-halo-en';
 
 const activeRooms = new Map();
+
+function workerLog(event, fields = {}) {
+  console.log(JSON.stringify({ ts: ts(), service: 'realtime-worker', event, ...fields }));
+}
 
 async function brokerFetch(path, options = {}) {
   const url = `${BROKER_URL}${path}`;
@@ -55,58 +62,80 @@ async function sendEventToBroker(sessionId, event) {
       body: JSON.stringify({ event }),
     });
   } catch (e) {
-    console.log(`[worker] sendEventToBroker failed: ${e.message}`);
+    console.log(`[${ts()}] ${`[worker] sendEventToBroker failed: ${e.message}`}`);
   }
 }
 
 function parseSSEEvent(text) {
+  const rawText = text.trim();
   let eventType = 'message';
   let data = '';
-  const lines = text.split('\n');
+  const lines = rawText.split(/\r?\n/);
   for (const line of lines) {
     if (line.startsWith('event:')) {
       eventType = line.slice(6).trim();
     } else if (line.startsWith('data:')) {
-      data = line.slice(5).trim();
-    } else if (line === '' && data) {
-      try {
-        return { eventType, data: JSON.parse(data) };
-      } catch {
-        return { eventType, data };
-      }
+      data += `${data ? '\n' : ''}${line.slice(5).trim()}`;
     }
   }
-  return null;
+
+  if (!data) {
+    return { eventType, data: null, rawText };
+  }
+
+  try {
+    const parsed = JSON.parse(data);
+    return { eventType, data: parsed };
+  } catch (e) {
+    return { eventType, data, rawText };
+  }
 }
 
-async function* streamSSE(url, accessToken) {
+async function* streamSSE(url, accessToken, attemptId) {
   const res = await fetch(url, {
     headers: {
       authorization: accessToken,
       accept: 'text/event-stream',
+      'x-realtime-attempt-id': attemptId || '',
+      'user-agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
     },
   });
-
+  
   if (!res.ok) {
-    throw new Error(`SSE stream failed: ${res.status} ${await res.text()}`);
+    const errText = await res.text();
+    throw new Error(`SSE stream failed: ${res.status} ${errText}`);
   }
 
   const reader = res.body.getReader();
   const decoder = new TextDecoder();
   let buffer = '';
+  let chunkCount = 0;
 
   while (true) {
     const { done, value } = await reader.read();
-    if (done) break;
+    if (done) {
+      console.log(`[${ts()}] [DEBUG-SSE] stream complete, ${chunkCount} chunks`);
+      // Process any remaining data in buffer
+      if (buffer.trim()) {
+        const parsed = parseSSEEvent(buffer);
+        if (parsed?.rawText || parsed?.data != null) {
+          yield parsed;
+        }
+      }
+      break;
+    }
+    chunkCount++;
+    
+    const decoded = decoder.decode(value, { stream: true });
+    buffer += decoded;
+    // SSE events are separated by blank lines.
+    const events = buffer.split(/\r?\n\r?\n/);
+    buffer = events.pop() || '';
 
-    buffer += decoder.decode(value, { stream: true });
-    const lines = buffer.split('\n');
-    buffer = lines.pop() || '';
-
-    for (const line of lines) {
-      if (line.trim()) {
-        const parsed = parseSSEEvent(line + '\n');
-        if (parsed) {
+    for (const eventText of events) {
+      if (eventText.trim()) {
+        const parsed = parseSSEEvent(eventText);
+        if (parsed?.rawText || parsed?.data != null) {
           yield parsed;
         }
       }
@@ -122,7 +151,6 @@ async function startDeepgramSTT(onFinal, onInterim, onVad) {
   return new Promise((resolve, reject) => {
     const ws = new WebSocket(
       `wss://api.deepgram.com/v1/listen?model=${DEEPGRAM_STT_MODEL}&encoding=linear16&sample_rate=16000&channels=1&interim_results=true&vad_events=true`,
-      [],
       {
         headers: {
           Authorization: `Token ${DEEPGRAM_API_KEY}`,
@@ -139,23 +167,28 @@ async function startDeepgramSTT(onFinal, onInterim, onVad) {
     };
 
     ws.onopen = () => {
-      console.log('[worker] Deepgram STT WebSocket connected');
+      console.log(`[${ts()}] ${'[worker] Deepgram STT WebSocket connected'}`);
       resolveOnce(ws);
     };
 
     ws.onmessage = (msg) => {
+      console.log(`[${ts()}] [DEBUG] Deepgram MSG type: ${typeof msg.data}, len: ${msg.data?.length}`);
       try {
         const data = JSON.parse(msg.data);
+        
+        // Log FULL Deepgram response
+        console.log(`[${ts()}] [DEBUG] Deepgram RAW: ${JSON.stringify(data)}`);
 
         if (data.vad) {
           if (data.vad.start === true) { onVad(true, false); }
           if (data.vad.end === true) { onVad(false, true); }
         }
 
-        const transcript = data.channel?.alternatives?.[0]?.transcript;
+        const transcript = data.channel?.alternatives?.[0]?.transcript || '';
         const isFinal = data.is_final === true;
 
         if (transcript && transcript.trim()) {
+          console.log(`[${ts()}] [DEBUG] TRANSCRIPT: "${transcript}"`);
           if (isFinal) {
             onFinal(transcript.trim());
           } else {
@@ -168,7 +201,7 @@ async function startDeepgramSTT(onFinal, onInterim, onVad) {
     };
 
     ws.onerror = (e) => {
-      console.log('[worker] Deepgram STT error:', e.message || e);
+      console.log(`[${ts()}] ${'[worker] Deepgram STT error:', e.message || e}`);
       resolveOnce(null);
     };
 
@@ -189,7 +222,6 @@ async function generateTTS(text) {
   return new Promise((resolve, reject) => {
     const ws = new WebSocket(
       `wss://api.deepgram.com/v1/speak?model=${DEEPGRAM_TTS_VOICE}&encoding=linear16&sample_rate=16000&channels=1`,
-      [],
       {
         headers: {
           Authorization: `Token ${DEEPGRAM_API_KEY}`,
@@ -209,7 +241,7 @@ async function generateTTS(text) {
     };
 
     ws.onopen = () => {
-      console.log('[worker] Deepgram TTS WebSocket connected');
+      console.log(`[${ts()}] ${'[worker] Deepgram TTS WebSocket connected'}`);
       ws.send(JSON.stringify({ type: 'Speak', text }));
     };
 
@@ -228,7 +260,7 @@ async function generateTTS(text) {
     };
 
     ws.onerror = (e) => {
-      console.log('[worker] Deepgram TTS error:', e.message || e);
+      console.log(`[${ts()}] ${'[worker] Deepgram TTS error:', e.message || e}`);
       resolveOnce();
     };
 
@@ -240,33 +272,68 @@ async function generateTTS(text) {
   });
 }
 
-async function callLibreChatAgent(apiUrl, accessToken, conversationId, text) {
-  const res = await fetch(`${apiUrl}/api/agents/chat`, {
+async function callLibreChatAgent(apiUrl, accessToken, conversationId, text, attemptId, agentId) {
+  const url = `${apiUrl}/api/agents/chat`;
+
+  const res = await fetch(url, {
     method: 'POST',
     headers: {
       'content-type': 'application/json',
       authorization: accessToken,
+      'x-realtime-attempt-id': attemptId || '',
+      'x-realtime-voice': 'true',
+      ...(agentId ? { 'x-realtime-agent-id': agentId } : {}),
+      'user-agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
     },
     body: JSON.stringify({
       text,
       conversationId,
       streamId: conversationId,
+      endpoint: 'agents',
+      endpointType: 'agents',
+      realtimeVoice: true,
+      ...(agentId ? { agent_id: agentId } : {}),
     }),
   });
 
+  const body = await res.text();
+
   if (!res.ok) {
-    const body = await res.text();
     throw new Error(`LibreChat /api/agents/chat failed: ${res.status} ${body}`);
   }
 
-  return res.json();
+  const trimmed = body.trim();
+  if (!trimmed) {
+    throw new Error('LibreChat /api/agents/chat returned an empty response');
+  }
+
+  if (trimmed.startsWith('event:')) {
+    const parsed = parseSSEEvent(trimmed);
+    const message =
+      (parsed?.data && typeof parsed.data === 'object' && (parsed.data.error || parsed.data.message)) ||
+      (typeof parsed?.data === 'string' ? parsed.data : '') ||
+      (typeof parsed?.rawText === 'string' ? parsed.rawText : '') ||
+      'LibreChat returned an SSE error response';
+    const error = new Error(message);
+    error.responseType = 'sse';
+    error.sseEvent = parsed;
+    throw error;
+  }
+
+  try {
+    return JSON.parse(trimmed);
+  } catch (error) {
+    throw new Error(
+      `LibreChat /api/agents/chat returned non-JSON response: ${error.message}. Body: ${trimmed.slice(0, 500)}`,
+    );
+  }
 }
 
 async function handleSession(sessionId, livekitWsUrl, roomName) {
-  console.log(`[worker] Starting session ${sessionId} in room ${roomName}`);
+  workerLog('session.start', { sessionId, roomName, livekitWsUrl });
 
   if (!rtcConnected || !Room) {
-    console.log('[worker] rtc-node unavailable, session will run in no-op mode');
+    workerLog('session.noop', { sessionId, roomName, reason: 'rtc-node unavailable' });
     sendEventToBroker(sessionId, {
       id: crypto.randomUUID(),
       type: 'assistant_message',
@@ -278,7 +345,8 @@ async function handleSession(sessionId, livekitWsUrl, roomName) {
   }
 
   const config = await getWorkerConfig(sessionId);
-  const { accessToken, conversationId, apiUrl } = config;
+  const { accessToken, conversationId, apiUrl, attemptId, agentId } = config;
+  workerLog('session.config', { sessionId, attemptId, roomName, conversationId, agentId: agentId ?? null });
 
   const room = new Room();
   const state = {
@@ -314,10 +382,10 @@ async function handleSession(sessionId, livekitWsUrl, roomName) {
   };
 
   try {
+    workerLog('broker.worker_token.start', { sessionId, attemptId, roomName });
     const { token } = await (await brokerFetch(`/sessions/${sessionId}/worker-token`)).json();
-    
-    console.log(`[worker] Token received for room ${roomName}, token length: ${token.length}`);
-    console.log(`[worker] Connecting to ${livekitWsUrl}`);
+    workerLog('broker.worker_token.success', { sessionId, attemptId, roomName, tokenLength: token.length });
+    workerLog('livekit.connect.start', { sessionId, attemptId, roomName, livekitWsUrl });
     
     const room = new Room({
       adaptiveStream: true,
@@ -325,103 +393,338 @@ async function handleSession(sessionId, livekitWsUrl, roomName) {
     });
     
     room.on(RoomEvent.ConnectionStateChanged, (state) => {
-      console.log(`[worker] Connection state: ${state}`);
+      workerLog('livekit.connection_state', { sessionId, attemptId, roomName, state });
+      sendEventToBroker(sessionId, {
+        id: crypto.randomUUID(),
+        type: 'status_change',
+        createdAt: new Date().toISOString(),
+        role: 'system',
+        text: `Connection state: ${state}`,
+      });
     });
     
     room.on(RoomEvent.Disconnected, (reason) => {
-      console.log(`[worker] Disconnected: ${reason}`);
+      workerLog('livekit.disconnected', { sessionId, attemptId, roomName, reason: String(reason) });
     });
     
     room.on(RoomEvent.Reconnecting, () => {
-      console.log(`[worker] Reconnecting...`);
+      workerLog('livekit.reconnecting', { sessionId, attemptId, roomName });
     });
     
     room.on(RoomEvent.Error, (error) => {
-      console.log(`[worker] Room error: ${error}`);
+      workerLog('livekit.error', { sessionId, attemptId, roomName, error: String(error) });
+    });
+    
+    room.on(RoomEvent.TrackPublished, (publication, participant) => {
+      workerLog('livekit.track_published', {
+        sessionId,
+        attemptId,
+        roomName,
+        trackSid: publication.trackSid,
+        kind: publication.kind,
+        identity: participant.identity,
+      });
+    });
+
+    room.on(RoomEvent.LocalTrackSubscribed, (publication, room) => {
+      workerLog('livekit.local_track_subscribed', {
+        sessionId,
+        attemptId,
+        roomName,
+        trackSid: publication.trackSid,
+        kind: publication.kind,
+      });
+    });
+
+    room.on(RoomEvent.TrackSubscribed, (track, publication, participant) => {
+      workerLog('livekit.track_subscribed', {
+        sessionId,
+        attemptId,
+        roomName,
+        trackSid: track?.sid,
+        kind: track?.kind,
+        identity: participant?.identity,
+      });
+      if (track?.kind !== TrackKind.KIND_AUDIO) {
+        workerLog('livekit.track_skipped', { sessionId, attemptId, roomName, trackSid: track?.sid, kind: track?.kind });
+        return;
+      }
+      workerLog('audio.stream.start', { sessionId, attemptId, roomName, trackSid: track?.sid });
+      try {
+        const audioStream = new AudioStream(track, { sampleRate: 16000, numChannels: 1 });
+        const reader = audioStream.getReader();
+        workerLog('audio.stream.ready', { sessionId, attemptId, roomName, trackSid: track?.sid });
+        (async () => {
+          let frames = 0;
+          let lastLog = Date.now();
+          while (state.active) {
+            try {
+              const { value: frame, done } = await reader.read();
+              if (done) break;
+              frames++;
+              
+              if (!frame) {
+                workerLog('audio.frame.null', { sessionId, attemptId, roomName, frames });
+                continue;
+              }
+              if (!frame.data) {
+                workerLog('audio.frame.no_data', { sessionId, attemptId, roomName, frames, keys: Object.keys(frame) });
+                continue;
+              }
+              
+              // Debug audio content on first frame
+              if (frames === 1) {
+                const arr = frame.data;
+                let min = Infinity, max = -Infinity, sum = 0;
+                for (let i = 0; i < Math.min(arr.length, 100); i++) {
+                  if (arr[i] < min) min = arr[i];
+                  if (arr[i] > max) max = arr[i];
+                  sum += Math.abs(arr[i]);
+                }
+                const avg = sum / 100;
+                workerLog('audio.frame.check', {
+                  sessionId,
+                  attemptId,
+                  roomName,
+                  min,
+                  max,
+                  avg: avg.toFixed(2),
+                  ctor: arr.constructor.name,
+                });
+              }
+              
+              if (state.deepgramWs) {
+                workerLog('deepgram.ws_state', { sessionId, attemptId, roomName, readyState: state.deepgramWs.readyState });
+              } else {
+                workerLog('deepgram.ws_missing', { sessionId, attemptId, roomName });
+                continue;
+              }
+              
+              if (state.deepgramWs.readyState === 1) {
+                const uint8 = new Uint8Array(frame.data.buffer);
+                state.deepgramWs.send(uint8);
+              }
+            } catch (e) {
+              workerLog('audio.read.error', { sessionId, attemptId, roomName, error: e.message });
+              break;
+            }
+          }
+          workerLog('audio.stream.end', { sessionId, attemptId, roomName, frames });
+        })();
+      } catch (e) {
+        workerLog('audio.stream.error', { sessionId, attemptId, roomName, error: e.message });
+      }
+    });
+    
+    room.on(RoomEvent.ParticipantConnected, (participant) => {
+      workerLog('livekit.participant_connected', { sessionId, attemptId, roomName, identity: participant.identity });
     });
     
     setTimeout(() => {
       if (state.active) {
-        console.log('[worker] Session timeout, disconnecting');
+        workerLog('session.timeout', { sessionId, attemptId, roomName });
         room.disconnect();
       }
-    }, 30000);
+    }, 600000); // 10 minutes
     
-    console.log('[worker] Calling room.connect()...');
-    const connectPromise = room.connect(livekitWsUrl, token);
-    const timeoutPromise = new Promise((_, reject) => 
-      setTimeout(() => reject(new Error('connect timeout after 15s')), 15000)
+    workerLog('livekit.connect.attempt', { sessionId, attemptId, roomName, tokenPreview: token.substring(0, 20) + '...' });
+    const connectPromise = room.connect(livekitWsUrl, token, { autoSubscribe: true });
+    const timeoutMs = 60000;
+    const timeoutPromise = new Promise((_, reject) =>
+      setTimeout(() => reject(new Error(`connect timeout after ${timeoutMs / 1000}s`)), timeoutMs),
     );
-    
+
+    workerLog('livekit.connect.wait', { sessionId, attemptId, roomName });
     await Promise.race([connectPromise, timeoutPromise]);
-    console.log('[worker] Connected to LiveKit room: ' + roomName);
   } catch (e) {
-    console.log(`[worker] LiveKit connect failed: ${e.message}`);
+    workerLog('livekit.connect.error', { sessionId, attemptId, roomName, error: e.message });
     return null;
   }
 
-  state.deepgramWs = await startDeepgramSTT(
+  workerLog('livekit.connect.success', { sessionId, attemptId, roomName });
+
+  // Without Deepgram, run in mock mode
+  if (!DEEPGRAM_API_KEY) {
+    workerLog('deepgram.mock_mode', { sessionId, attemptId, roomName });
+    activeRooms.set(sessionId, { room, state });
+    return { room, state };
+  }
+
+  workerLog('deepgram.stt.start', { sessionId, attemptId, roomName });
+  try {
+    state.deepgramWs = await startDeepgramSTT(
     async (finalText) => {
-      console.log(`[worker] Final transcript: "${finalText}"`);
+      workerLog('deepgram.final_transcript', { sessionId, attemptId, roomName, textLength: finalText.length });
       emitText(finalText, 'user');
 
       try {
-        const result = await callLibreChatAgent(apiUrl, accessToken, conversationId, finalText);
+        const nextConfig = await getWorkerConfig(sessionId);
+        const nextAgentId = nextConfig.agentId ?? agentId ?? null;
+        const nextApiUrl = nextConfig.apiUrl || apiUrl;
+        const nextAccessToken = nextConfig.accessToken || accessToken;
+        const nextConversationId = nextConfig.conversationId || conversationId;
+        workerLog('librechat.agent.start', {
+          sessionId,
+          attemptId,
+          roomName,
+          conversationId: nextConversationId,
+          agentId: nextAgentId,
+          textLength: finalText.length,
+        });
+        workerLog('librechat.agent.config', {
+          sessionId,
+          attemptId,
+          roomName,
+          conversationId: nextConversationId,
+          agentId: nextAgentId,
+        });
+        const result = await callLibreChatAgent(
+          nextApiUrl,
+          nextAccessToken,
+          nextConversationId,
+          finalText,
+          attemptId,
+          nextAgentId,
+        );
+        workerLog('librechat.agent.success', {
+          sessionId,
+          attemptId,
+          roomName,
+          conversationId: nextConversationId,
+          agentId: nextAgentId,
+          keys: Object.keys(result || {}),
+        });
+
+        const createdConversationId = result?.conversationId || nextConversationId;
+        if (createdConversationId && createdConversationId !== conversationId) {
+          workerLog('librechat.conversation.created', {
+            sessionId,
+            attemptId,
+            roomName,
+            previousConversationId: conversationId,
+            conversationId: createdConversationId,
+            agentId: nextAgentId,
+          });
+          await sendEventToBroker(sessionId, {
+            id: crypto.randomUUID(),
+            type: 'conversation_created',
+            createdAt: new Date().toISOString(),
+            role: 'system',
+            text: 'Conversation created.',
+            conversationId: createdConversationId,
+          });
+        }
+
         const streamId = result.streamId;
+        workerLog('librechat.stream.start', { sessionId, attemptId, roomName, streamId });
         state.currentResponse = '';
         let responseText = '';
 
+        workerLog('librechat.stream.connect', { sessionId, attemptId, roomName, streamId });
         for await (const { eventType, data } of streamSSE(
           `${apiUrl}/api/agents/chat/stream/${streamId}`,
-          accessToken
+          accessToken,
+          attemptId,
         )) {
-          if (eventType === 'message' || eventType === 'text') {
-            const delta = typeof data === 'string' ? data : (data.text || data.content || '');
-            if (delta) {
-              responseText += delta;
-              state.currentResponse = responseText;
-              emitText(delta, 'assistant');
-            }
-          } else if (eventType === 'edge' || eventType === 'handoff') {
-            const target = typeof data === 'object' ? (data.to || data.targetAgent) : data;
-            console.log(`[worker] Agent handoff to: ${target}`);
-          } else if (eventType === 'final') {
-            console.log(`[worker] Response complete: "${responseText}"`);
-
-            if (responseText.trim() && state.active) {
-              try {
-                const pcmAudio = await generateTTS(responseText);
-                if (pcmAudio && pcmAudio.length > 0) {
-                  console.log(`[worker] TTS generated ${pcmAudio.length} bytes`);
-                  if (state.audioSource) {
-                    const samples = new Int16Array(pcmAudio.buffer);
-                    const frame = new (await import('@livekit/rtc-node')).AudioFrame(
-                      samples, 16000, 1, samples.length
-                    );
-                    await state.audioSource.captureFrame(frame);
-                  }
+          workerLog('librechat.stream.event', { sessionId, attemptId, roomName, streamId, eventType, dataType: typeof data });
+          
+          // LibreChat wraps events in { event, data } structure
+          const innerEvent = data?.event || eventType;
+          const innerData = data?.data || data;
+          
+          workerLog('librechat.stream.inner_event', { sessionId, attemptId, roomName, streamId, innerEvent, innerDataType: typeof innerData });
+          
+          if (innerEvent === 'on_message_delta' || innerEvent === 'on_reasoning_delta') {
+            // Extract text from delta content
+            let deltaText = '';
+            if (innerData?.delta?.content) {
+              for (const part of innerData.delta.content) {
+                if (part.type === 'text' && part.text?.value) {
+                  deltaText += part.text.value;
+                } else if (typeof part === 'string') {
+                  deltaText += part;
                 }
-              } catch (e) {
-                console.log(`[worker] TTS failed: ${e.message}`);
+              }
+            } else if (typeof innerData === 'string') {
+              deltaText = innerData;
+            }
+            
+            if (deltaText) {
+              responseText += deltaText;
+              state.currentResponse = responseText;
+              emitText(deltaText, 'assistant');
+            }
+          } else if (innerEvent === 'on_run_step') {
+            // Show tool call status
+            if (innerData?.stepDetails?.type === 'tool_calls') {
+              const toolCall = innerData.stepDetails?.tool_calls?.[0] || {};
+              const toolName =
+                toolCall?.function?.name ||
+                toolCall?.name ||
+                toolCall?.tool_name ||
+                'tool';
+              workerLog('librechat.tool_call', {
+                sessionId,
+                attemptId,
+                roomName,
+                streamId,
+                toolName,
+                toolCall,
+                stepDetails: innerData.stepDetails,
+              });
+              if (toolName !== 'tool') {
+                emitText(`Using ${toolName}...`, 'assistant');
+              } else {
+                emitText('Working on a tool call...', 'assistant');
               }
             }
-            break;
+          } else if (innerEvent === 'on_agent_update') {
+            const msg = innerData?.message || '';
+            if (msg) {
+              workerLog('librechat.agent_update', { sessionId, attemptId, roomName, streamId, message: msg });
+            }
           } else if (eventType === 'error') {
-            console.log(`[worker] SSE error:`, data);
+            workerLog('librechat.stream.error_event', { sessionId, attemptId, roomName, streamId, data });
             break;
           }
         }
+        
+        // Stream ended - speak the full response
+        workerLog('librechat.response.complete', { sessionId, attemptId, roomName, streamId, textLength: responseText.length });
+        if (responseText.trim() && state.active) {
+          try {
+            workerLog('deepgram.tts.start', { sessionId, attemptId, roomName, chars: responseText.length });
+            const pcmAudio = await generateTTS(responseText);
+            if (pcmAudio && pcmAudio.length > 0) {
+              workerLog('deepgram.tts.success', { sessionId, attemptId, roomName, bytes: pcmAudio.length });
+              if (state.audioSource) {
+                const samples = new Int16Array(pcmAudio.buffer);
+                const AudioFrame = (await import('@livekit/rtc-node')).AudioFrame;
+                const frame = new AudioFrame(samples, 16000);
+                await state.audioSource.captureFrame(frame);
+                workerLog('livekit.tts_publish.success', { sessionId, attemptId, roomName, bytes: pcmAudio.length });
+              }
+            }
+          } catch (e) {
+            workerLog('deepgram.tts.error', { sessionId, attemptId, roomName, error: e.message });
+          }
+        }
       } catch (e) {
-        console.log(`[worker] LibreChat error: ${e.message}`);
+        workerLog('librechat.error', { sessionId, attemptId, roomName, error: e.message });
         emitText(`Error: ${e.message}`, 'assistant');
       }
     },
     (interimText) => {
+      workerLog('deepgram.interim_transcript', { sessionId, attemptId, roomName, textLength: interimText.length });
       emitInterim(interimText);
     },
     (vadStart, vadEnd) => {
-      if (vadStart) { state.vadActive = true; }
+      if (vadStart) { 
+        workerLog('deepgram.vad_start', { sessionId, attemptId, roomName });
+        state.vadActive = true; 
+      }
       if (vadEnd) {
+        workerLog('deepgram.vad_end', { sessionId, attemptId, roomName });
         state.vadActive = false;
         const flush = async () => {
           while (state.bufferLock) { await new Promise(r => setTimeout(r, 5)); }
@@ -429,12 +732,23 @@ async function handleSession(sessionId, livekitWsUrl, roomName) {
           const buf = state.audioBuffer.splice(0);
           state.bufferLock = false;
 
-          if (buf.length > 0 && state.deepgramWs && state.deepgramWs.readyState === WebSocket.OPEN) {
+          workerLog('deepgram.flush', {
+            sessionId,
+            attemptId,
+            roomName,
+            samples: buf.length,
+            hasWs: Boolean(state.deepgramWs),
+          });
+          if (state.deepgramWs) {
+            workerLog('deepgram.ws_state', { sessionId, attemptId, roomName, readyState: state.deepgramWs.readyState });
+          }
+          if (buf.length > 0 && state.deepgramWs && state.deepgramWs.readyState === 1) {
             const uint8 = new Uint8Array(buf.length * 2);
             const view = new DataView(uint8.buffer);
             for (let i = 0; i < buf.length; i++) {
               view.setInt16(i * 2, buf[i], true);
             }
+            workerLog('deepgram.send', { sessionId, attemptId, roomName, bytes: uint8.length });
             state.deepgramWs.send(uint8);
           }
         };
@@ -442,44 +756,9 @@ async function handleSession(sessionId, livekitWsUrl, roomName) {
       }
     }
   );
-
-  if (state.deepgramWs && AudioSource && LocalAudioTrack) {
-    try {
-      state.audioSource = new AudioSource(16000, 1);
-      const track = LocalAudioTrack.createAudioTrack('tts_audio', state.audioSource);
-      const opts = new TrackPublishOptions();
-      opts.source = TrackSource.SOURCE_MICROPHONE;
-      await room.localParticipant.publishTrack(track, opts);
-      state.audioTrack = track;
-      console.log('[worker] TTS audio track published');
-    } catch (e) {
-      console.log(`[worker] Failed to publish TTS track: ${e.message}`);
-    }
+  } catch (e) {
+    workerLog('deepgram.stt.error', { sessionId, attemptId, roomName, error: e.message });
   }
-
-  room.on(RoomEvent.TrackSubscribed, (track, publication, participant) => {
-    console.log(`[worker] TrackSubscribed: ${track.sid}, kind=${track.kind}, from ${participant.identity}`);
-    if (track.kind !== TrackKind.Audio) return;
-    console.log(`[worker] Subscribed to audio from ${participant.identity}`);
-
-    const audioStream = new AudioStream(track, { sampleRate: 16000, numChannels: 1 });
-    const reader = audioStream.getReader();
-
-    (async () => {
-      while (state.active) {
-        try {
-          const { value: frame, done } = await reader.read();
-          if (done || !state.active) break;
-
-          const samples = Array.from(frame.data);
-          while (state.bufferLock) { await new Promise(r => setTimeout(r, 5)); }
-          state.audioBuffer.push(...samples);
-        } catch (e) {
-          break;
-        }
-      }
-    })();
-  });
 
   activeRooms.set(sessionId, { room, state });
 
@@ -569,10 +848,10 @@ const server = createServer(async (req, res) => {
 
 async function start() {
   server.listen(PORT, '0.0.0.0', () => {
-    console.log(`realtime-worker listening on ${PORT}`);
-    console.log(`LiveKit RTC: ${rtcConnected ? '@livekit/rtc-node ready' : 'unavailable (no-op mode)'}`);
-    console.log(`Deepgram STT: ${DEEPGRAM_API_KEY ? 'ready' : 'unavailable (add DEEPGRAM_API_KEY)'}`);
-    console.log(`Deepgram TTS: ${DEEPGRAM_API_KEY ? 'ready' : 'unavailable (add DEEPGRAM_API_KEY)'}`);
+    console.log(`[${ts()}] ${`realtime-worker listening on ${PORT}`}`);
+    console.log(`[${ts()}] ${`LiveKit RTC: ${rtcConnected ? '@livekit/rtc-node ready' : 'unavailable (no-op mode)'}`}`);
+    console.log(`[${ts()}] ${`Deepgram STT: ${DEEPGRAM_API_KEY ? 'ready' : 'unavailable (add DEEPGRAM_API_KEY)'}`}`);
+    console.log(`[${ts()}] ${`Deepgram TTS: ${DEEPGRAM_API_KEY ? 'ready' : 'unavailable (add DEEPGRAM_API_KEY)'}`}`);
   });
 }
 

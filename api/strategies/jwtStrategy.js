@@ -3,11 +3,26 @@ const { SystemRoles } = require('librechat-data-provider');
 const { Strategy: JwtStrategy, ExtractJwt } = require('passport-jwt');
 const { getUserById, updateUser } = require('~/models');
 
+const cookies = require('cookie');
+
+const jwtFromRequest = (req) => {
+  const authHeader = ExtractJwt.fromAuthHeaderAsBearerToken()(req);
+  if (authHeader) {
+    return authHeader;
+  }
+  const cookieHeader = req.headers.cookie;
+  if (cookieHeader) {
+    const parsed = cookies.parse(cookieHeader);
+    return parsed.access_token || parsed.token;
+  }
+  return null;
+};
+
 // JWT strategy
 const jwtLogin = () =>
   new JwtStrategy(
     {
-      jwtFromRequest: ExtractJwt.fromAuthHeaderAsBearerToken(),
+      jwtFromRequest,
       secretOrKey: process.env.JWT_SECRET,
     },
     async (payload, done) => {

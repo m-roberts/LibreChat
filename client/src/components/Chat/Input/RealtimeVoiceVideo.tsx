@@ -23,17 +23,24 @@ function RealtimeEventItem({
 }) {
   const label = event.role ?? event.type;
   const content = event.text || event.message || '';
+  const time = new Date(event.createdAt).toLocaleTimeString();
+
+  // Skip heartbeat events
+  if (event.type === 'heartbeat') {
+    return null;
+  }
 
   return (
-    <li className="flex items-start gap-2 rounded-lg border border-border-light bg-white/70 px-3 py-2 text-xs text-text-secondary dark:bg-gray-800/60">
-      <span className="rounded-full bg-secondary px-2 py-0.5 font-medium text-foreground">
+    <li className="flex items-start gap-2 rounded-lg border border-border-light bg-white/70 px-3 py-2 text-xs text-text-secondary dark:bg-gray-800/60 select-text">
+      <span className="rounded-full bg-secondary px-2 py-0.5 font-medium text-foreground shrink-0">
         {label}
       </span>
       <div className="min-w-0 flex-1">
-        <div className="truncate text-[11px] uppercase tracking-wide text-text-tertiary">
-          {event.type}
+        <div className="flex items-center gap-2 text-[11px] uppercase tracking-wide text-text-tertiary">
+          <span>{event.type}</span>
+          <span className="text-text-tertiary/60">{time}</span>
         </div>
-        {content ? <div className="mt-1 text-text-primary">{content}</div> : null}
+        {content ? <div className="mt-1 text-text-primary select-text">{content}</div> : null}
       </div>
     </li>
   );
@@ -54,9 +61,12 @@ export default function RealtimeVoiceVideo({
     connectionState,
     participantCount,
     mediaState,
+    mediaIssue,
     isStarting,
     isStopping,
     error,
+    errorClass,
+    lastFailedHop,
     startSession,
     stopSession,
   } = useRealtimeVoiceVideo({
@@ -68,16 +78,22 @@ export default function RealtimeVoiceVideo({
 
   const statusTone = useMemo(() => {
     if (error) return 'border-red-400 bg-red-50 text-red-900 dark:bg-red-950/20';
+    if (mediaIssue?.severity === 'warning') return 'border-amber-400 bg-amber-50 text-amber-950 dark:bg-amber-950/20';
     if (session?.status === 'ended') return 'border-slate-400 bg-slate-100 text-slate-700';
     if (session) return 'border-emerald-400 bg-emerald-50 text-emerald-900 dark:bg-emerald-950/20';
     return 'border-border-light bg-surface-secondary text-text-secondary';
-  }, [error, session]);
+  }, [error, mediaIssue?.severity, session]);
 
   if (!enabled) {
     return null;
   }
 
   const isActive = session && session.status !== 'ended';
+  const hasTranscript = transcript.length > 0;
+  const isPendingRealtime =
+    Boolean(session) &&
+    !hasTranscript &&
+    (connectionState === 'connecting' || session?.status === 'created' || session?.status === 'active');
 
   return (
     <div
@@ -153,13 +169,36 @@ export default function RealtimeVoiceVideo({
           <span>
             Video: <strong>{allowVideo ? 'enabled' : 'disabled'}</strong>
           </span>
+          {lastFailedHop ? (
+            <span className="truncate">
+              Last hop: <strong>{lastFailedHop}</strong>
+            </span>
+          ) : null}
+          {errorClass ? (
+            <span className="truncate">
+              Error class: <strong>{errorClass}</strong>
+            </span>
+          ) : null}
+          {mediaIssue ? (
+            <span className="truncate">
+              Media issue: <strong>{mediaIssue.classification}</strong>
+            </span>
+          ) : null}
           {session?.conversationId ? (
             <span className="truncate">
               Convo: <strong>{session.conversationId}</strong>
             </span>
           ) : null}
         </div>
-        {error ? <div className="mt-2 font-medium text-red-800">{error}</div> : null}
+        {error ? (
+          <div className="mt-2 font-medium text-red-800">
+            {error}
+          </div>
+        ) : mediaIssue ? (
+          <div className="mt-2 font-medium text-amber-900">
+            {mediaIssue.message}
+          </div>
+        ) : null}
       </div>
 
       {session ? (
@@ -167,12 +206,16 @@ export default function RealtimeVoiceVideo({
           <div className="mb-2 text-xs font-semibold uppercase tracking-wide text-text-tertiary">
             Live transcript
           </div>
-          {transcript.length > 0 ? (
+          {hasTranscript ? (
             <ul className="space-y-2">
               {transcript.slice(-5).map((event) => (
                 <RealtimeEventItem key={event.id} event={event} />
               ))}
             </ul>
+          ) : isPendingRealtime ? (
+            <div className="rounded-xl border border-dashed border-border-light px-3 py-4 text-sm text-text-tertiary">
+              Realtime session pending. Waiting for the first live transcript or assistant turn.
+            </div>
           ) : (
             <div className="rounded-xl border border-dashed border-border-light px-3 py-4 text-sm text-text-tertiary">
               Session is ready. Event streaming will appear here once the broker or worker emits

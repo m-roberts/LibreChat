@@ -440,6 +440,12 @@ const setAuthTokens = async (userId, res, _session = null) => {
       secure: shouldUseSecureCookie(),
       sameSite: 'strict',
     });
+    res.cookie('access_token', token, {
+      expires: new Date(Date.now() + sessionExpiry * 1000),
+      httpOnly: false,
+      secure: shouldUseSecureCookie(),
+      sameSite: 'lax',
+    });
     return token;
   } catch (error) {
     logger.error('[setAuthTokens] Error in setting authentication tokens:', error);

@@ -17,6 +17,21 @@ const chat = require('./chat');
 
 const { LIMIT_MESSAGE_IP, LIMIT_MESSAGE_USER } = process.env ?? {};
 
+/** Skip checkBan for internal Docker IPs */
+const INTERNAL_IPS = ['172.18.0.0/16', '172.17.0.0/16', '127.0.0.1', '::1'];
+const isInternalRequest = (req) => {
+  const ip = req.ip || req.headers['x-forwarded-for'] || '';
+  return INTERNAL_IPS.some(internal => 
+    ip === internal || (internal.includes('/') && ip.startsWith(internal.split('/')[0].slice(0, -1)))
+  );
+};
+const skipBanForInternal = (req, res, next) => {
+  if (isInternalRequest(req)) {
+    return next();
+  }
+  return checkBan(req, res, next);
+};
+
 /** Untenanted jobs (pre-multi-tenancy) remain accessible if the userId check passes. */
 function hasTenantMismatch(job, user) {
   return job.metadata?.tenantId != null && job.metadata.tenantId !== user.tenantId;
@@ -39,7 +54,7 @@ router.use('/v1/responses', responses);
 router.use('/v1', openai);
 
 router.use(requireJwtAuth);
-router.use(checkBan);
+router.use(skipBanForInternal);
 router.use(uaParser);
 
 router.use('/', v1);
@@ -59,6 +74,7 @@ router.use('/', v1);
 router.get('/chat/stream/:streamId', async (req, res) => {
   const { streamId } = req.params;
   const isResume = req.query.resume === 'true';
+  const attemptId = req.headers['x-realtime-attempt-id'] || 'none';
 
   const job = await GenerationJobManager.getJob(streamId);
   if (!job) {
@@ -83,7 +99,12 @@ router.get('/chat/stream/:streamId', async (req, res) => {
   res.setHeader('X-Accel-Buffering', 'no');
   res.flushHeaders();
 
-  logger.debug(`[AgentStream] Client subscribed to ${streamId}, resume: ${isResume}`);
+  logger.debug('[AgentStream] Client subscribed', {
+    streamId,
+    resume: isResume,
+    attemptId,
+    userId: req.user?.id || 'unknown',
+  });
 
   const writeEvent = (event) => {
     if (!res.writableEnded) {
@@ -100,6 +121,12 @@ router.get('/chat/stream/:streamId', async (req, res) => {
   };
 
   const onError = (error) => {
+    logger.error('[AgentStream] stream error', {
+      streamId,
+      attemptId,
+      userId: req.user?.id || 'unknown',
+      error: error?.message || error,
+    });
     if (!res.writableEnded) {
       res.write(`event: error\ndata: ${JSON.stringify({ error })}\n\n`);
       if (typeof res.flush === 'function') {
@@ -124,16 +151,21 @@ router.get('/chat/stream/:streamId', async (req, res) => {
           res.flush();
         }
         GenerationJobManager.markSyncSent(streamId);
-        logger.debug(
-          `[AgentStream] Sent sync event for ${streamId} with ${resumeState.runSteps.length} run steps, ${pendingEvents.length} pending events`,
-        );
+        logger.debug('[AgentStream] Sent sync event', {
+          streamId,
+          attemptId,
+          runSteps: resumeState.runSteps.length,
+          pendingEvents: pendingEvents.length,
+        });
       } else if (pendingEvents.length > 0) {
         for (const event of pendingEvents) {
           writeEvent(event);
         }
-        logger.warn(
-          `[AgentStream] Resume state null for ${streamId}, replayed ${pendingEvents.length} gap events directly`,
-        );
+        logger.warn('[AgentStream] Resume state null', {
+          streamId,
+          attemptId,
+          replayedEvents: pendingEvents.length,
+        });
       }
     }
 
@@ -147,7 +179,11 @@ router.get('/chat/stream/:streamId', async (req, res) => {
   }
 
   req.on('close', () => {
-    logger.debug(`[AgentStream] Client disconnected from ${streamId}`);
+    logger.debug('[AgentStream] Client disconnected', {
+      streamId,
+      attemptId,
+      userId: req.user?.id || 'unknown',
+    });
     result.unsubscribe();
   });
 });

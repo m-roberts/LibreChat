@@ -70,7 +70,7 @@ services:
   livekit:
     image: livekit/livekit-server:latest
     container_name: livekit
-    command: ["--dev", "--bind", "0.0.0.0", "--config", "/etc/livekit.yaml", "--node-ip", "127.0.0.1"]
+    command: ["--dev", "--bind", "0.0.0.0", "--config", "/etc/livekit.yaml"]
     restart: unless-stopped
     volumes:
       - ./config/livekit/config.yaml:/etc/livekit.yaml:ro
